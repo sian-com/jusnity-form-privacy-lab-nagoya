@@ -1,4 +1,4 @@
-name: jusnity-lab-d097-main
+name: jusnity-lab-d097-solution
 
 services:
   db:
@@ -9,6 +9,8 @@ services:
       POSTGRES_PASSWORD: demo_pg_root_pass_change_me
     volumes:
       - ./db/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    networks:
+      - backend
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d lab_form_portal"]
       interval: 2s
@@ -19,11 +21,14 @@ services:
     build: ./app
     environment:
       DATABASE_URL: postgresql://lab_form_app:lab_form_app_demo_pass@db:5432/lab_form_portal
-      # 設定変更の2人目確認が既定で無効のまま
-      LAB_REQUIRE_SECOND_REVIEW: "false"
     depends_on:
       db:
         condition: service_healthy
+    expose:
+      - "8000"
+    networks:
+      - frontend
+      - backend
 
   gateway:
     image: nginx:1.27-alpine
@@ -33,3 +38,10 @@ services:
       - api
     ports:
       - "127.0.0.1:${LAB_PORT:-20820}:8080"
+    networks:
+      - frontend
+
+networks:
+  frontend:
+  backend:
+    internal: true

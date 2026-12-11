@@ -1,4 +1,4 @@
--- 教材用の架空データベース初期化スクリプト（main：脆弱性のある構成）
+-- 教材用の架空データベース初期化スクリプト（solution：表ごと・列ごとの最小権限、追記専用の記録）
 -- 登場する氏名・電話番号・フォームはすべて架空です。
 
 CREATE ROLE lab_form_app WITH LOGIN PASSWORD 'lab_form_app_demo_pass' NOSUPERUSER NOCREATEDB NOCREATEROLE;
@@ -87,7 +87,7 @@ CREATE TABLE lab_setting_changes (
     decided_at TIMESTAMPTZ
 );
 
--- 申込者向け画面へのアクセス記録（main では使われていない）
+-- 申込者向け画面へのアクセス記録（アプリは INSERT だけ。読み取り・書き換え・削除はできない）
 CREATE TABLE lab_access_logs (
     log_id BIGSERIAL PRIMARY KEY,
     form_id INTEGER NOT NULL,
@@ -98,6 +98,16 @@ CREATE TABLE lab_access_logs (
     logged_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- 権限の整理をしていない（全表・全操作を許可）
-GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO lab_form_app;
-GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO lab_form_app;
+-- アプリ接続ロールの権限（必要な表・列・操作だけ）
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
+GRANT SELECT ON lab_staff, lab_forms, lab_form_fields TO lab_form_app;
+GRANT UPDATE (accepting, results_visibility) ON lab_forms TO lab_form_app;
+GRANT SELECT, INSERT ON lab_applications TO lab_form_app;
+GRANT USAGE ON SEQUENCE lab_applications_application_id_seq TO lab_form_app;
+-- 設定変更の履歴：追加と、承認時の status / approved_by / decided_at の更新だけ（削除・内容の書き換えは不可）
+GRANT SELECT, INSERT ON lab_setting_changes TO lab_form_app;
+GRANT UPDATE (status, approved_by, decided_at) ON lab_setting_changes TO lab_form_app;
+GRANT USAGE ON SEQUENCE lab_setting_changes_change_id_seq TO lab_form_app;
+-- アクセス記録：追記だけ
+GRANT INSERT ON lab_access_logs TO lab_form_app;
+GRANT USAGE ON SEQUENCE lab_access_logs_log_id_seq TO lab_form_app;

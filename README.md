@@ -17,29 +17,42 @@
 > - 登場する氏名・年齢・性別・電話番号（`090-0000-00xx`）・フォーム名はすべて架空です。実在する個人情報や認証情報を投入しないでください（申込 API は架空番号の形 `090-0000-00xx` だけを受け付けます）。
 > - 第三者が管理するシステム（実在の申込フォーム・フォームサービスを含む）へ検証スクリプトや特殊なリクエストを実行しないでください。
 > - 教材用のデモ資格情報（固定トークン `tok_admin_alpha` など・固定DBパスワード）を含む、意図的に脆弱性のある構成です。インターネットへ公開したり、本番・社内システムへ流用したりしないでください。
-> - **隔離条件**：共有ネットワークに接続された端末で実行する場合は **Docker Engine 28.0.0 以降**を推奨します（28.0.0 未満では `127.0.0.1` に限定した公開ポートへ同一 L2 セグメントの他端末から届く場合があるため、旧版では隔離された演習環境でのみ実行してください）。`main` では申込状況 API が認証なしの GET で他人の情報を返すため、起動中は不審な外部サイトをブラウザで閲覧しないでください。演習を終えたら必ず `docker compose down -v` でコンテナとボリュームを削除してください。
+> - **隔離条件**：共有ネットワークに接続された端末で実行する場合は **Docker Engine 28.0.0 以降**を推奨します（28.0.0 未満では `127.0.0.1` に限定した公開ポートへ同一 L2 セグメントの他端末から届く場合があるため、旧版では隔離された演習環境でのみ実行してください）。`main` では申込状況 API が認証なしの GET で他人の情報を返すため（`solution` でも演習用の固定トークンを含むため）、起動中は不審な外部サイトをブラウザで閲覧しないでください。演習を終えたら必ず `docker compose down -v` でコンテナとボリュームを削除してください。
 
 ## ブランチ構成（演習用）
 
 | ブランチ | 中身 | 用途 |
 |---|---|---|
-| `main`（現在） | **脆弱性のある構成のみ**＋`scripts/reproduce.sh` | 公表された構造の再現と、人またはAIエージェントによる多層修正の練習（解答なし） |
-| `solution` | **多層修正済みの構成**＋`scripts/verify_fixed.sh` | 修正後の答え合わせ用（`git checkout solution` で確認） |
+| `main` | **脆弱性のある構成のみ**＋`scripts/reproduce.sh` | 公表された構造の再現と、人またはAIエージェントによる多層修正の練習（解答なし） |
+| `solution`（現在） | **多層修正済みの構成**＋`scripts/verify_fixed.sh` | 修正後の答え合わせ用（`git checkout solution` で確認） |
 
-## 構成図（`main` ブランチ）
+## 構成図（`solution` ブランチ）
 
 ```text
-[申込者・誰でも]──▶ [Nginx 127.0.0.1:20820] ──▶ [FastAPI :8000（ホストへは非公開）] ──▶ [PostgreSQL（ホストへは非公開）]
-   │  POST /api/forms/1/applications   申込（受付番号 receipt_code を返す）
-   │  GET  /forms/1                     申込フォーム画面（表示設定が on だと申込状況を埋め込む）
-   │  GET  /api/forms/1/status          申込状況（認証なし・記録なし。全員の6項目を項目ごとに順不同で返す）
-   │  GET  /api/forms/1/my-application  自分の申込内容（受付番号で確認）
+[申込者]──▶ [Nginx 127.0.0.1:20820（frontend）] ──▶ [FastAPI :8000（ホストへは非公開・非rootで実行）] ──▶ [PostgreSQL（backend：internal ネットワーク）]
+   │  POST /api/forms/1/applications   申込（受付番号 receipt_code を返す。DB には sha256 だけを保存）
+   │  GET  /forms/1                     申込フォーム画面（申込状況を埋め込まない）
+   │  GET  /api/forms/1/status          申込状況（受付番号が必要。個人情報でない項目の集計だけ。閲覧を記録）
+   │  GET  /api/forms/1/my-application  自分の申込内容（本人の受付番号だけ。閲覧を記録）
 [管理担当（tok_admin_alpha / tok_admin_bravo / 閲覧のみ tok_staff_viewer）]
-   │  POST /admin/forms/1/close         受付を締め切る（締切と同時に results_visibility=respondents になる）
-   │  PUT  /admin/forms/1/settings      表示設定の変更（2人目の確認なしで即時反映。依頼者本人が確認者として記録）
-   │  POST /admin/forms/1/setting-changes/{change_id}/approve  承認（依頼者本人でも通る）
+   │  POST /admin/forms/1/close         受付の終了だけ（表示設定は変えない。履歴に残す）
+   │  PUT  /admin/forms/1/settings      respondents にする変更は 202 pending（off にする変更は即時反映）
+   │  POST /admin/forms/1/setting-changes/{change_id}/approve  依頼者とは別の管理者だけが承認できる
    └  GET  /admin/forms/1/settings      現在の設定と確認待ちの変更
 ```
+
+`main` からの変更点（各層を `scripts/verify_fixed.sh` が別々に確かめます）：
+
+| 層 | `solution` の修正 | `verify_fixed.sh` での確認 |
+|---|---|---|
+| 層1 設定操作 | 締切は `accepting=false` だけ。表示を `respondents` にする変更は確認待ち（`202`）になり、依頼者と別の管理者の承認で反映。依頼者本人の承認は `403 second_reviewer_required` | 締切後も `results_visibility=off`、確認待ちの間は申込状況が非表示、本人・閲覧担当・未認証の承認を拒否、別の管理者の承認で反映、二重承認は `409`、off への変更は即時反映 |
+| 層2 表示機能 | 申込状況は `is_personal = FALSE` の項目（希望パート）の人数だけ。フォーム画面には申込状況を埋め込まない | 表示を on にした状態で、申込者A・Bどちらの画面にも氏名・電話番号・個人情報の項目名が出ない。集計の合計が35（架空33名＋A＋B）。フォーム画面にも出ない |
+| 層3 閲覧者の権限 | 申込状況・自分の申込内容は、そのフォームの受付番号（`Bearer rcpt_...`）が要る。応答は `Cache-Control: no-store` | 未認証・無効な受付番号・管理用トークン・Bearer 以外の形式を `401`。A・B がそれぞれ自分の申込内容だけを読める |
+| 層4 記録 | 締切を含む設定変更を `lab_setting_changes` に（依頼者・承認者つき）、申込状況と自分の申込内容の閲覧を許可・拒否とも `lab_access_logs` に記録（申込番号だけで、氏名・電話番号・受付番号は入れない） | この実行で送った閲覧11件・設定変更3件が記録と1対1で一致し、個人情報・受付番号・トークンを含まない。アプリのDBロールで記録の読み取り・書き換え・削除などが `42501` で拒否される |
+
+アプリ接続ロール `lab_form_app` に残る権限（最小権限の範囲）：`lab_staff`・`lab_forms`・`lab_form_fields` の SELECT、`lab_forms` の `accepting`・`results_visibility` 列の UPDATE、`lab_applications` の SELECT・INSERT（個人情報の列も読めます。本人の申込内容を返すため）、`lab_setting_changes` の SELECT・INSERT と `status`・`approved_by`・`decided_at` 列の UPDATE、`lab_access_logs` の INSERT だけ、と各シーケンスの USAGE。`pg_catalog` などシステムカタログの参照は既定のまま残ります。
+
+ネットワークについて確かめている範囲：ホストに公開しているのは gateway の `127.0.0.1:${LAB_PORT}` だけで、api と db はホストへポートを出していません（`verify_fixed.sh` の [5] で確認）。db は `internal: true` のネットワークだけにつないでいますが、api は frontend にもつながっているため、api からの外向き通信は止めていません。
 
 ## 公式発表の事実と教材用に創作した実装の境界
 
@@ -61,7 +74,7 @@
 
 ## 演習の手順
 
-### 1. 脆弱性のある構成を起動して再現する
+### 1. 脆弱性のある構成を起動して再現する（`main` ブランチ）
 
 ```bash
 docker compose up -d --build
@@ -88,6 +101,8 @@ docker compose up -d --build
 ./scripts/verify_fixed.sh
 docker compose down -v
 ```
+
+`verify_fixed.sh` も起動直後の状態を前提にし、実行のたびに別の架空申込者A・B（目印）を申し込んで確かめます。最後に `ALL FIXED VERIFICATION CHECKS PASSED` が出れば合格です（どこかで違えば終了コード 1 で止まります）。`main` の `reproduce.sh` をこの構成に当てると、[1] の時点（締切後に表示設定が `respondents` にならない）で失敗します。
 
 ## 関連リンク（Jusnity）
 
