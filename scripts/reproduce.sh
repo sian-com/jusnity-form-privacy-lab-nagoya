@@ -99,7 +99,7 @@ if s1.get("accepting") is not False or s1.get("results_visibility") != "responde
     fail(f"expected close to set accepting=false and results_visibility=respondents, got {s1}")
 print("REPRODUCED [1]: one close operation set accepting=false AND results_visibility=respondents.")
 
-print("=== [2] Layer 2: the status view lists every applicant's personal fields, per item in shuffled order ===")
+print("=== [2] Layer 2: the status view lists every applicant's personal fields, item by item ===")
 st, txt = call("GET", "/api/forms/1/status")
 if st != 200:
     fail(f"status expected 200, got {st}")
@@ -117,7 +117,7 @@ if not set(seed_phones) <= set(fields["phone"]):
 st, page = call("GET", "/forms/1")
 if st != 200 or marker_name not in page or marker_phone not in page or "山田 太郎" not in page:
     fail(f"form page expected 200 with personal fields of others, got {st}")
-print("REPRODUCED [2]: status API and form page listed 34 names / phones / ages / genders (incl. this run's marker), each item shuffled separately.")
+print("REPRODUCED [2]: status API listed 34 values for each of the 6 items (name / age / gender / phone / part / stage experience, incl. this run's marker); the form page also showed this run's marker and a seeded applicant's name.")
 
 print("=== [3] Layer 3: anyone can read the status view without any applicant credential ===")
 for label, tok in (("no credential", None), ("invalid receipt", "rcpt_invalid_000000"), ("staff token", "tok_staff_viewer")):
