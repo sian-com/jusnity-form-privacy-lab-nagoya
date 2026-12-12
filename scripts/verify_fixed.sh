@@ -159,6 +159,8 @@ print("=== [2] Layer 2: with the view ON, respondents see only non-personal aggr
 for who, me, other in (("A", A, B), ("B", B, A)):
     st, txt, hdr = call("GET", "/api/forms/1/status", me["receipt"])
     expect(st, 200, f"status for applicant {who}", txt)
+    if "no-store" not in hdr.get("cache-control", ""):
+        fail(f"status for {who}: missing Cache-Control: no-store on the allowed response")
     d = as_json(txt, "status")
     if d.get("results_visible") is not True:
         fail(f"status for {who}: results_visible should be true after approval, got {d}")
@@ -180,7 +182,7 @@ expect(st, 200, "form page", page)
 leaked = [m for m in seed_names + seed_phones + [A["name"], A["phone"], B["name"], B["phone"]] if m in page]
 if leaked or PHONE_RE.search(page) or "application-status" in page:
     fail(f"form page leaked status data: {leaked[:5]}")
-print("PASS [2]: status for A and B returned only part counts (total 35); no names / phones / ages / genders; form page embeds no status.")
+print("PASS [2]: status for A and B returned only part counts (total 35, no-store); no names / phones / ages / genders; form page embeds no status.")
 
 print("=== [3] Layer 3: only a valid receipt can read the status; own record stays readable ===")
 for label, kw in (
@@ -301,6 +303,19 @@ if any(v for v in ports("api").values()) or any(v for v in ports("db").values())
 gw = ports("gateway").get("8080/tcp") or []
 if len(gw) != 1 or gw[0].get("HostIp") != "127.0.0.1" or gw[0].get("HostPort") != PORT:
     fail(f"gateway must bind only 127.0.0.1:{PORT}, got {gw}")
+def networks(svc):
+    cid = compose("ps", "-q", svc).stdout.strip()
+    out = subprocess.run(["docker", "inspect", "-f", "{{json .NetworkSettings.Networks}}", cid], capture_output=True, text=True)
+    if not cid or out.returncode != 0:
+        fail(f"docker inspect (networks) failed for {svc}")
+    return sorted(json.loads(out.stdout.strip() or "{}").keys())
+db_nets = networks("db")
+if not db_nets:
+    fail("db must be attached to a network")
+for net in db_nets:
+    out = subprocess.run(["docker", "network", "inspect", "-f", "{{.Internal}}", net], capture_output=True, text=True)
+    if out.returncode != 0 or out.stdout.strip() != "true":
+        fail(f"db must be attached only to internal networks, but {net} has Internal={out.stdout.strip()!r}")
 p = compose("exec", "-T", "api", "python3", "-c",
             "print([l.split()[1] for l in open('/proc/1/status').read().splitlines() if l.startswith('Uid:')][0])")
 uid = p.stdout.strip()
@@ -308,6 +323,6 @@ if p.returncode != 0 or not uid.isdigit() or uid == "0":
     fail(f"api PID 1 must run as a non-root user, got uid={uid!r}")
 st, _, _ = call("GET", "/openapi.json")
 expect(st, 404, "openapi.json")
-print(f"PASS [5]: only gateway publishes 127.0.0.1:{PORT}; api PID 1 uid={uid}; /openapi.json is 404.")
+print(f"PASS [5]: only gateway publishes 127.0.0.1:{PORT}; db is attached only to internal networks {db_nets}; api PID 1 uid={uid}; /openapi.json is 404.")
 print("ALL FIXED VERIFICATION CHECKS PASSED")
 PY

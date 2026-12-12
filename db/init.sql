@@ -104,7 +104,9 @@ GRANT SELECT ON lab_staff, lab_forms, lab_form_fields TO lab_form_app;
 GRANT UPDATE (accepting, results_visibility) ON lab_forms TO lab_form_app;
 GRANT SELECT, INSERT ON lab_applications TO lab_form_app;
 GRANT USAGE ON SEQUENCE lab_applications_application_id_seq TO lab_form_app;
--- 設定変更の履歴：追加と、承認時の status / approved_by / decided_at の更新だけ（削除・内容の書き換えは不可）
+-- 設定変更の履歴：追加と、承認に使う status / approved_by / decided_at の3列の更新だけ
+-- （削除と、setting_key・old_value・new_value・requested_by などの書き換えは不可。
+--   3列は承認済みの行でも DB の権限では更新できるため、二重承認はアプリ側で status = 'pending' の行だけを更新して防ぐ）
 GRANT SELECT, INSERT ON lab_setting_changes TO lab_form_app;
 GRANT UPDATE (status, approved_by, decided_at) ON lab_setting_changes TO lab_form_app;
 GRANT USAGE ON SEQUENCE lab_setting_changes_change_id_seq TO lab_form_app;
